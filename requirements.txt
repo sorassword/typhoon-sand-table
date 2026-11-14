@@ -1,0 +1,1 @@
+pyserial>=3.5   # only needed to drive the real machine; --sim and --test use the standard library

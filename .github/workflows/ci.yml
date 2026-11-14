@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  selftest:
+    name: Data and path planning self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python app/app.py --test
+
+  firmware:
+    name: Compile firmware (Arduino Mega)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/compile-sketches@v1
+        with:
+          fqbn: arduino:avr:mega
+          sketch-paths: |
+            - firmware/typhoon_sand_table
+            - firmware/tests/diagnose
+            - firmware/tests/all_axes
+            - firmware/tests/stop

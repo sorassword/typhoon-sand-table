@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台風サンドテーブル</title>
+<style>
+  /* Colour tokens: replace paper/field/land with the printed map colours later. */
+  :root {
+    --paper:  #E8EBE9;   /* drafting film */
+    --field:  #F3F5F4;   /* plate, buttons */
+    --sea:    #DCE8F1;   /* sea on the map: we use blue sand */
+    --puck:   #F26A1B;   /* UFO puck symbol: cloud bands */
+    --puck-2: #FFC7A1;   /* UFO puck symbol: disc */
+    --land:   #C9CEC8;   /* land outside the rated regions (placeholder) */
+    --ink:    #1C2634;   /* indigo ink */
+    --ink-2:  #5D6673;
+    --rule:   #C2C8CB;
+    --signal: #0B62C4;   /* JIS safety blue: current track, selection, focus */
+    /* exposure levels, colours of Japan's 5-level alert scale (警戒レベル) */
+    --lv1: #FFFFFF; --lv2: #F2E700; --lv3: #FF2800; --lv4: #AA00AA; --lv5: #0C000C;
+    --num: "DIN Alternate", "DIN 2014", "Bahnschrift", "Helvetica Neue", sans-serif;
+    --mono: "SF Mono", "Menlo", "Consolas", monospace;
+    --term: #06100A; --phos: #3DFF7A; --phos-dim: #1F7A3F;   /* G-code console only */
+    --txt: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body { margin: 0; color: var(--ink); font: 14px/1.55 var(--txt); font-weight: 300; }
+  b, strong, th { font-weight: 600; }
+  .en { display: block; color: var(--ink-2); font-size: 12px; line-height: 1.4; font-weight: 300; }
+  .num { font-family: var(--num); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(360px, 30vw, 440px); grid-template-rows: minmax(0, 1fr);
+         height: calc(100vh - 24px); border: 1px solid var(--ink); margin: 12px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } }
+
+  /* ---- Chart ---- */
+  /* title column on the left, the map takes the full height next to it */
+  .sheet { display: grid; grid-template-columns: clamp(180px, 15vw, 236px) minmax(0, 1fr); border-right: 1px solid var(--ink); min-height: 0; }
+  @media (max-width: 1000px) { .sheet { grid-template-columns: 1fr; border-right: 0; border-bottom: 1px solid var(--ink); } }
+  .side { display: flex; flex-direction: column; gap: 22px; padding: 18px 0 16px 20px; }
+  header h1 { margin: 0; font-size: clamp(19px, 1.6vw, 24px); font-weight: 600; letter-spacing: .02em; line-height: 1.35; }
+  header .en { font-size: 14px; margin-top: 4px; }
+  .readout { display: grid; gap: 2px; }
+  .readout .num { font-size: 20px; }
+  .readout small { color: var(--ink-2); display: inline-block; width: 16px; }
+  .chart { padding: 10px 14px 6px 6px; min-height: 0; }
+  .chart > svg { width: 100%; height: 100%; display: block; }
+  @media (max-width: 1000px) { .chart > svg { height: auto; } }
+  .key { display: grid; gap: 8px; color: var(--ink-2); font-size: 12px; margin-top: auto; }
+  .key > span { display: flex; align-items: center; gap: 8px; line-height: 1.3; }
+  .key svg { width: 26px; height: 8px; flex: none; }
+  .levels { margin-top: 10px; display: grid; gap: 6px; }
+  .levels > div { display: flex; }
+  .levels i { flex: 1; height: 20px; border: 1px solid var(--ink); margin-left: -1px; font-style: normal;
+              font: 700 12px/18px var(--num); text-align: center; }
+  .levels i:first-child { margin-left: 0; }
+
+  /* chart parts */
+  /* strokes in screen pixels, independent of how large the map is drawn */
+  .chart line, .chart polyline, .chart polygon, .chart rect { vector-effect: non-scaling-stroke; }
+  .ticks { stroke: var(--ink); stroke-width: .8; }
+  .grat { stroke: var(--rule); stroke-width: .7; }
+  .lbl { fill: var(--ink-2); font-family: var(--num); font-weight: 700; }
+  .sea { fill: var(--sea); }
+  .land { fill: var(--land); }
+  .frame { fill: none; stroke: var(--ink); stroke-width: 1.2; }
+  .reg { stroke: var(--ink); stroke-width: .4; cursor: pointer; }
+  .reg.sel { stroke: var(--signal); stroke-width: 2; }
+  .rlab { font: 600 3.6px var(--txt); fill: var(--ink); stroke: var(--field); stroke-width: .7px; paint-order: stroke;
+          pointer-events: none; text-anchor: middle; }
+  #halo g, #tracks g { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  #halo g { stroke: var(--field); stroke-width: 4; }
+  #halo g.up { stroke-width: 3; }
+  #halo g.now { stroke-width: 5; }
+  #tracks .up { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 5 4; }
+  #tracks .now { stroke: var(--signal); stroke-width: 2.5; }
+  #tracks .done { stroke: var(--ink); stroke-width: 1.8; }
+  #cross { stroke: var(--signal); stroke-width: 1; stroke-dasharray: 4 4; }
+  #ball .disc { fill: var(--puck-2); fill-rule: evenodd; stroke: var(--puck); stroke-width: .5; }
+  #ball .band { fill: var(--puck); }
+
+  /* ---- Side column ---- */
+  aside { display: flex; flex-direction: column; overflow-y: auto; }
+  .blk { border-bottom: 1px solid var(--ink); padding: 14px 18px; }
+  .blk:last-child { border-bottom: 0; }
+  .blk h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+  .blk h2 .en { display: inline; margin-left: 8px; }
+
+  .controls { display: grid; gap: 10px; }
+  .years { display: flex; }
+  .years > * { border-radius: 0; margin-left: -1px; }
+  .years > :first-child { margin-left: 0; }
+  button, select { font: inherit; font-weight: 400; color: var(--ink); background: var(--field);
+                   border: 1px solid var(--ink); border-radius: 2px; padding: 7px 12px; cursor: pointer; }
+  .years button.on { background: var(--ink); color: var(--field); }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .actions button { text-align: left; padding: 8px 12px; line-height: 1.3; }
+  .actions button .en { font-size: 11px; }
+  button.primary { background: var(--ink); color: var(--field); }
+  button.primary .en { color: var(--rule); }
+  button.stop { font-weight: 600; border-width: 2px; }
+  .parkbtn { text-align: left; line-height: 1.3; padding: 6px 12px; }
+  .parkbtn .en { font-size: 11px; }
+  body.expo .parkbtn { display: none; }
+  button:disabled { opacity: .35; cursor: default; }
+  :focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+  .progress { height: 3px; background: var(--rule); }
+  .progress i { display: block; height: 100%; width: 0; background: var(--signal); }
+  .state { display: flex; justify-content: space-between; color: var(--ink-2); font-size: 12px; min-height: 18px; }
+
+  .figures { display: grid; grid-template-columns: 1.5fr 1fr 1fr; padding: 0; }
+  .figures > div { padding: 12px 18px; border-left: 1px solid var(--rule); }
+  .figures > div:first-child { border-left: 0; }
+  .figures .num { display: block; font-size: 30px; line-height: 1.1; }
+  .figures .year { font-size: 44px; }
+  .figures small { font-size: 12px; color: var(--ink-2); line-height: 1.35; display: block; margin-top: 4px; }
+
+  /* region picker */
+  .picker { display: grid; gap: 0; margin-top: 16px; }
+  .picker button { display: grid; grid-template-columns: 14px 5.2em 1fr 3.4em; gap: 10px; align-items: center;
+                   border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: none;
+                   padding: 3px 6px; text-align: left; font-size: 13px; }
+  .picker button:hover { background: var(--field); }
+  .picker button.sel { box-shadow: inset 3px 0 var(--signal); background: var(--field); font-weight: 600; }
+  .sw { width: 14px; height: 14px; border: 1px solid var(--ink); display: inline-block; }
+  .picker .bar { height: 7px; background: var(--ink-2); }
+  .picker .v { text-align: right; font-family: var(--num); font-weight: 700; }
+  .picker .hd { display: grid; grid-template-columns: 14px 5.2em 1fr 3.4em; gap: 10px; font-size: 11px;
+                color: var(--ink-2); padding: 0 6px 4px; border-bottom: 1px solid var(--ink); line-height: 1.3; }
+  .picker .hd span:last-child { text-align: right; }
+
+  .detail h3 { margin: 0; font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+  .detail h3 .sw { width: 18px; height: 18px; }
+  .detail h3 small { font-size: 13px; font-weight: 400; color: var(--ink-2); }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; margin: 10px 0; border-top: 1px solid var(--rule); }
+  .facts > div { padding: 8px 0 6px; }
+  .facts .num { font-size: 22px; }
+  .facts small { display: block; font-size: 12px; color: var(--ink-2); line-height: 1.35; }
+  .now-line { border-left: 3px solid var(--signal); padding: 4px 0 4px 10px; margin: 0 0 12px; }
+  .check { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .check li { display: grid; grid-template-columns: 14px 1fr; gap: 10px; }
+  .check li::before { content: ""; width: 12px; height: 12px; border: 1.5px solid var(--ink); margin-top: 4px; }
+  .prompt { color: var(--ink-2); margin: 0; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-size: 11px; color: var(--ink-2); font-weight: 400; padding: 0 6px 6px 0;
+       border-bottom: 1px solid var(--ink); vertical-align: bottom; line-height: 1.3; }
+  td { padding: 7px 6px 7px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  td.num { font-size: 15px; }
+  td.when { white-space: nowrap; }
+  tr.up td { color: var(--ink-2); }
+  tr.now td:first-child { box-shadow: inset 3px 0 var(--signal); padding-left: 8px; }
+  tr.now .name { color: var(--signal); }
+  .name { font-weight: 600; }
+  .empty { color: var(--ink-2); margin: 0; }
+  .source { font-size: 11px; color: var(--ink-2); line-height: 1.5; }
+
+  /* exhibition mode: three columns for visitors. Left: question + what to do, middle: big map, right: the storm now */
+  .nowcard, .expoq, .outland, #ball .hit { display: none; }
+  #next { display: none; }
+  body.waiting #next { display: block; font-size: 18px; padding: 12px 14px; }
+  body.expo .years, body.expo .actions > :not(#stop):not(#next), body.expo .picker, body.expo .tablebox,
+  body.expo .source, body.expo .facts, body.expo .regionhead, body.expo .detail .check,
+  body.expo header, body.expo .readout, body.expo .codebtn, body.expo .key, body.expo .ticks, body.expo .lbl { display: none; }
+  body.expo .actions { grid-template-columns: 1fr; }
+  body.expo .nowcard, body.expo .expoq { display: block; }
+  body.expo .outland { display: inline; opacity: .45; }
+  body.expo main { grid-template-columns: minmax(0, 1fr) clamp(300px, 23vw, 360px); }
+  body.expo .sheet { grid-template-columns: clamp(270px, 21vw, 330px) minmax(0, 1fr); }
+  body.expo .side { padding: 24px 0 18px 24px; gap: 18px; overflow: hidden; }
+  body.expo .chart { padding: 6px; }
+  .expoq .q1 { font-size: clamp(20px, 1.7vw, 27px); font-weight: 600; line-height: 1.4; margin: 0; }
+  .expoq .q1 b { font-family: var(--num); font-size: 1.5em; color: var(--signal); }
+  .expoq .q2 { font-size: clamp(28px, 2.4vw, 38px); font-weight: 600; line-height: 1.25; margin: 14px 0 0; }
+  .expoq .en { font-size: 15px; margin-top: 6px; }
+  .expoq h2 { margin: 20px 0 10px; padding-top: 14px; border-top: 1px solid var(--ink); font-size: 16px; font-weight: 600; }
+  .expoq h2 .en { display: inline; margin-left: 8px; }
+  .expoq .check { gap: 10px; font-size: 14px; }
+  body.expo .nowcard .nm { font-size: 40px; }
+  .nowcard .lf { display: none; margin-top: 12px; padding: 8px 12px; background: var(--puck); color: #fff;
+                 font: 700 26px/1.2 var(--txt); letter-spacing: .04em; }
+  .nowcard .lf .en { color: #fff; display: inline; margin-left: 10px; font-size: 16px; }
+  body.landfall .nowcard .lf, body.landfall #ball .hit { display: block; }
+  #ball .hit { fill: none; stroke: var(--puck); stroke-width: 1.2; }
+  .nowcard .nm { font-size: 30px; font-weight: 600; line-height: 1.2; margin: 2px 0 8px; }
+  .nowcard .no { font-family: var(--num); font-weight: 700; color: var(--ink-2); margin-right: 10px; }
+  .nowcard dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; font-size: 15px; }
+  .nowcard dt { color: var(--ink-2); font-size: 13px; }
+  .nowcard dd { margin: 0; }
+
+  /* live G-code console (for filming): phosphor terminal over the left of the sheet */
+  .codebtn { align-self: flex-start; font: 700 11px/1 var(--mono); letter-spacing: .08em; padding: 6px 9px;
+             background: var(--term); color: var(--phos); border-color: var(--term); }
+  .codebtn::before { content: "▸ "; }
+  body.code .codebtn::before { content: "■ "; }
+  .sheet { position: relative; }
+  #term { display: none; position: absolute; z-index: 5; inset: 0 auto 0 0; width: clamp(320px, 30vw, 470px);
+          background: var(--term); color: var(--phos); font: 12.5px/1.55 var(--mono);
+          padding: 56px 18px 16px; overflow: hidden; flex-direction: column;
+          border-right: 1px solid var(--phos-dim); }
+  body.code #term { display: flex; }
+  body.code .codebtn { position: relative; z-index: 6; }
+  #term .hd { color: var(--phos-dim); font-size: 11px; border-bottom: 1px solid var(--phos-dim);
+              padding-bottom: 6px; margin-bottom: 8px; white-space: pre; flex: none; }
+  #termlines { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+  #term .ln { white-space: pre; overflow: hidden; text-overflow: clip; }
+  #term .ln { flex: none; }
+  #term .ln .n { color: var(--phos-dim); text-shadow: none; }
+  #term .ln .ok { color: var(--phos-dim); }
+  #term .ln.new { color: #E6FFE9; text-shadow: 0 0 6px var(--phos); }
+  #term .cur { display: inline-block; width: .6em; height: 1.1em; vertical-align: -2px; background: var(--phos);
+               margin-left: 4px; }
+  @media (prefers-reduced-motion: no-preference) { #term .cur { animation: blink 1s steps(1) infinite; } }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  @media (prefers-reduced-motion: no-preference) { .progress i { transition: width .25s linear; } }
+</style>
+</head>
+<body>
+<main>
+  <section class="sheet">
+    <div id="term" aria-live="off"><div class="hd" id="termhd"></div><div id="termlines"></div></div>
+    <div class="side">
+      <button id="code" class="codebtn" aria-pressed="false">ARDUINO G-CODE</button>
+      <header>
+        <h1>台風は<br>どこに上陸する？</h1>
+        <span class="en" lang="en">Where do typhoons make landfall in Japan?</span>
+      </header>
+      <div class="expoq">
+        <p class="q1">毎年およそ<b>3</b>つの台風が日本に上陸する。<span class="en" lang="en">About three typhoons make landfall in Japan every year.</span></p>
+        <p class="q2">あなたの備えは？<span class="en" lang="en">Are you prepared?</span></p>
+        <h2 id="tipshead"></h2>
+        <ul class="check" id="expotips"></ul>
+      </div>
+      <div class="readout" aria-label="Ball position">
+        <span><small>X</small><span class="num" id="rx">0.0</span> <small>mm</small></span>
+        <span><small>Y</small><span class="num" id="ry">0.0</span> <small>mm</small></span>
+      </div>
+      <div class="key">
+        <span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" style="stroke:var(--ink-2);stroke-width:1.2;stroke-dasharray:4 3"/></svg><span>これから<span class="en" lang="en">upcoming</span></span></span>
+        <span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" style="stroke:var(--signal);stroke-width:2.4"/></svg><span>描画中<span class="en" lang="en">drawing</span></span></span>
+        <span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" style="stroke:var(--ink);stroke-width:2"/></svg><span>砂に描いた<span class="en" lang="en">in the sand</span></span></span>
+        <div class="levels"><span>台風の来やすさ<span class="en" lang="en">Typhoon exposure, level 1 to 5</span></span><div id="lvkey"></div></div>
+      </div>
+    </div>
+    <div class="chart"><svg id="svg" role="img" aria-label="Map of the sand table with typhoon tracks and regions"></svg></div>
+  </section>
+
+  <aside>
+    <div class="blk controls">
+      <div class="years" id="years"></div>
+      <div class="actions">
+        <button id="start" class="primary">この年を描く<span class="en" lang="en">Draw this year</span></button>
+        <button id="loop">展示モード<span class="en" lang="en" id="loopyears"></span></button>
+        <button id="wipe">砂をならす<span class="en" lang="en">Smooth the sand</span></button>
+        <button id="stop" class="stop">停止<span class="en" lang="en">Stop</span></button>
+        <button id="next" class="primary">砂をならしたら、次へ<span class="en" lang="en">Sand smoothed? Next chapter</span></button>
+      </div>
+      <button id="park" class="parkbtn">スタート角へ戻る<span class="en" lang="en">Back to the start corner, bottom left</span></button>
+      <div class="progress"><i id="bar"></i></div>
+      <div class="state"><span id="msg"></span><span id="eta"></span></div>
+    </div>
+
+    <div class="blk figures">
+      <div><span class="num year" id="fYear">–</span><small id="fCap"></small></div>
+      <div><span class="num" id="fFormed">–</span><small>台風の発生<br><span lang="en">storms formed</span></small></div>
+      <div><span class="num" id="fLand">–</span><small>日本に上陸<br><span lang="en">landfalls in Japan</span></small></div>
+    </div>
+
+    <div class="blk nowcard" id="nowcard"></div>
+
+    <div class="blk">
+      <h2 class="regionhead">あなたの地域<span class="en" lang="en">Where you live</span></h2>
+      <div class="detail" id="detail"></div>
+      <div class="picker" id="picker"></div>
+    </div>
+
+    <div class="blk tablebox">
+      <table>
+        <thead><tr>
+          <th>No.</th><th>台風<span class="en" lang="en">Name</span></th>
+          <th>上陸 日本時間<span class="en" lang="en">Landfall, JST</span></th>
+          <th>地域<span class="en" lang="en">Region</span></th>
+          <th>風速<span class="en" lang="en">Wind</span></th>
+        </tr></thead>
+        <tbody id="storms"></tbody>
+      </table>
+    </div>
+
+    <div class="blk source" id="source"></div>
+  </aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+let INIT, YEAR, REG = {}, cur = -1, finished = false, chosen = null;
+
+const el = (tag, attrs, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent && parent.appendChild(e);
+  return e;
+};
+const H = () => INIT.plate[1];
+const P = ([x, y]) => `${x},${H() - y}`;          // machine mm (y up) -> svg (y down)
+const api = (path, method = "GET") => fetch(path, { method }).then(r => r.json());
+const lv = n => `var(--lv${n})`;
+
+// label positions (lon, lat), placed by hand
+const LABEL_AT = { Hokkaido: [142.9, 43.4], Tohoku: [140.6, 39.6], Kanto: [139.6, 36.4], Chubu: [137.7, 36.3],
+  Kinki: [135.8, 34.4], Chugoku: [132.7, 35.0], Shikoku: [133.4, 33.6], Kyushu: [130.7, 32.4], Okinawa: [128.6, 27.6] };
+const EN = { Hokkaido: "Hokkaido", Tohoku: "Tohoku", Kanto: "Kanto", Chubu: "Chubu", Kinki: "Kinki",
+  Chugoku: "Chugoku", Shikoku: "Shikoku", Kyushu: "Kyushu", Okinawa: "Okinawa, Amami" };
+
+function drawBase() {
+  const h = H(), [x0, y0, x1, y1] = INIT.frame, [lo0, lo1, la0, la1] = INIT.window;
+  const svg = $("svg");
+  setView(false);
+  el("rect", { x: x0, y: h - y1, width: x1 - x0, height: y1 - y0, class: "sea" }, svg);
+  // rulers along the map frame, in machine mm
+  const r = el("g", { class: "ticks" }, svg), t = el("g", { class: "lbl", "font-size": 4 }, svg);
+  for (let v = Math.ceil(x0 / 10) * 10; v <= x1; v += 10) {
+    el("line", { x1: v, y1: h - y0, x2: v, y2: h - y0 + (v % 50 ? 1.5 : 3) }, r);
+    if (v % 50 === 0) el("text", { x: v, y: h - y0 + 8, "text-anchor": "middle" }, t).textContent = v;
+  }
+  for (let v = Math.ceil(y0 / 10) * 10; v <= y1; v += 10) {
+    el("line", { x1: x0, y1: h - v, x2: x0 - (v % 50 ? 1.5 : 3), y2: h - v }, r);
+    if (v % 50 === 0) el("text", { x: x0 - 4.5, y: h - v + 1.4, "text-anchor": "end" }, t).textContent = v;
+  }
+  const [pa, pb, pc, pd] = INIT.proj, merc = la => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360)) * 180 / Math.PI;
+  const geo = ([lo, la]) => [lo * pa + pb, h - (merc(la) * pc + pd)];   // same Mercator as app.py
+  const g = el("g", { class: "grat" }, svg), gl = el("g", { class: "lbl", "font-size": 3.4 }, svg);
+  for (let lo = Math.ceil(lo0 / 5) * 5; lo < lo1; lo += 5) {
+    const [x] = geo([lo, la0]);
+    el("line", { x1: x, y1: h - y0, x2: x, y2: h - y1 }, g);
+    el("text", { x: x + 1, y: h - y0 - 1.5 }, gl).textContent = `${lo}°E`;
+  }
+  for (let la = Math.ceil(la0 / 5) * 5; la < la1; la += 5) {
+    const [, y] = geo([lo0, la]);
+    el("line", { x1: x0, y1: y, x2: x1, y2: y }, g);
+    el("text", { x: x0 + 1, y: y - 1.5 }, gl).textContent = `${la}°N`;
+  }
+  const cp = el("clipPath", { id: "inframe" }, svg);   // land beyond the reach stays off the drawing
+  el("rect", { x: x0, y: h - y1, width: x1 - x0, height: y1 - y0 }, cp);
+  const out = el("g", { class: "land outland" }, svg);   // exhibition: the tray beyond the reach, faded
+  INIT.coast.forEach(c => el("polygon", { points: c.map(P).join(" ") }, out));
+  const land = el("g", { class: "land", "clip-path": "url(#inframe)" }, svg);
+  INIT.coast.forEach(c => el("polygon", { points: c.map(P).join(" ") }, land));
+  const regs = el("g", { "clip-path": "url(#inframe)" }, svg);
+  INIT.regions.forEach(rg => {
+    const grp = el("g", { class: "reg", id: "reg-" + rg.region, style: `fill:${lv(rg.level)}` }, regs);
+    rg.shape.forEach(poly => el("polygon", { points: poly.map(P).join(" ") }, grp));
+    grp.onclick = () => choose(rg.region);
+  });
+  el("rect", { x: x0, y: h - y1, width: x1 - x0, height: y1 - y0, class: "frame" }, svg);
+  el("g", { id: "halo" }, svg);
+  el("g", { id: "tracks" }, svg);
+  const labs = el("g", { "clip-path": "url(#inframe)" }, svg);
+  INIT.regions.forEach(rg => {
+    const [x, y] = geo(LABEL_AT[rg.region]);
+    el("text", { x, y, class: "rlab" }, labs).textContent = rg.ja;
+  });
+  const c = el("g", { id: "cross" }, svg);
+  el("line", { id: "cx" }, c);
+  el("line", { id: "cy" }, c);
+  puck(el("g", { id: "ball" }, svg));
+  moveBall(0, 0);
+}
+
+// exhibition: no rulers, map widened left and right so it fills the middle column
+function setView(expo) {
+  const h = H(), [x0, y0, x1, y1] = INIT.frame;
+  $("svg").setAttribute("viewBox", expo ? `${x0 - 14} ${h - y1 - 2} ${x1 - x0 + 28} ${y1 - y0 + 4}`
+                                        : `${x0 - 16} ${h - y1 - 3} ${x1 - x0 + 19} ${y1 - y0 + 14}`);
+}
+
+// Top view of the printed lid (tools/ufo_lid.py, same numbers), scaled to PUCK_R map mm.
+const PUCK_R = 9;   // the real puck is 22.45 mm; drawn smaller so it does not hide the tracks
+function puck(g) {
+  const R = 22.45, EYE = 4, R_IN = 5.8, W_IN = 6, W_OUT = 1.2, TWIST = .9, s = PUCK_R / R, f = v => (v * s).toFixed(2);
+  const ring = r => `M${f(r)} 0A${f(r)} ${f(r)} 0 1 0 ${f(-r)} 0A${f(r)} ${f(r)} 0 1 0 ${f(r)} 0Z`;
+  el("circle", { class: "hit", r: PUCK_R * 1.7 }, g);          // ring shown during the landfall stop
+  el("path", { class: "disc", d: ring(R) + ring(EYE) }, g);   // disc with the open eye
+  for (let k = 0; k < 4; k++) {
+    const n = 40, L = [], Rt = [];
+    const c = r => { const t = k * Math.PI / 2 + TWIST * Math.log((R - .8) / r); return [r * Math.cos(t), -r * Math.sin(t)]; };  // y flipped for SVG
+    for (let i = 0; i < n; i++) {
+      const r = R_IN + (R - .8 - R_IN) * i / (n - 1), [x, y] = c(r), [x2, y2] = c(r + .01);
+      const d = Math.hypot(x2 - x, y2 - y), w = (W_IN + (W_OUT - W_IN) * i / (n - 1)) / 2;
+      const nx = -(y2 - y) / d * w, ny = (x2 - x) / d * w;
+      L.push(`${f(x + nx)},${f(y + ny)}`); Rt.unshift(`${f(x - nx)},${f(y - ny)}`);
+    }
+    el("polygon", { class: "band", points: L.concat(Rt).join(" ") }, g);
+  }
+}
+
+function moveBall(x, y) {
+  const h = H(), [x0, y0, x1, y1] = INIT.frame;
+  $("ball").setAttribute("transform", `translate(${x} ${h - y})`);
+  $("cross").style.display = x >= x0 && x <= x1 && y >= y0 && y <= y1 ? "" : "none";
+  for (const [k, v] of Object.entries({ x1: x, x2: x, y1: h - y0, y2: h - y })) $("cx").setAttribute(k, v);
+  for (const [k, v] of Object.entries({ x1: x0, x2: x, y1: h - y, y2: h - y })) $("cy").setAttribute(k, v);
+  $("rx").textContent = (+x).toFixed(1);
+  $("ry").textContent = (+y).toFixed(1);
+}
+
+const CLASS = [["", ""], ["強い", "strong"], ["非常に強い", "very strong"], ["猛烈な", "violent"]];
+
+// facts on screen: the loaded year, or in an exhibition chapter the season of the storm being drawn
+const facts = () => YEAR.chapter ? (YEAR.storms[Math.max(cur, 0)] || YEAR.storms[0]).facts : YEAR;
+function showFacts() {
+  const F = facts();
+  $("fYear").textContent = F.year;
+  $("fCap").innerHTML = F.caption ? `${F.caption[0]}<br><span lang="en">${F.caption[1]}</span>`
+    : F.partial ? `シーズン途中<br><span lang="en">Season still running</span>` : "";
+  $("fFormed").textContent = F.formed;
+  $("fLand").textContent = F.landfalls;
+}
+
+function drawYear() {
+  for (const id of ["halo", "tracks"]) {
+    const g = $(id);
+    g.innerHTML = "";
+    YEAR.storms.forEach((s, i) => {
+      const grp = el("g", { "data-i": i }, g);
+      s.runs.forEach(run => el("polyline", { points: run.map(P).join(" ") }, grp));
+    });
+  }
+  $("storms").innerHTML = YEAR.storms.map((s, i) => {
+    const [d, hm] = s.landfall_jst.split(" ");
+    const [, mo, da] = d.split("-");
+    return `<tr id="st${i}">
+      <td class="num">${i + 1}</td>
+      <td class="name">${s.name}</td>
+      <td class="when"><span class="num">${+mo}/${+da}</span> ${hm}</td>
+      <td>${s.region_ja}<span class="en" lang="en">${EN[s.region]}</span></td>
+      <td class="when">${s.wind_ms ? `<span class="num">${s.wind_ms}</span> m/s` : "–"}${s.cls ? `<span class="en">${CLASS[s.cls][0]} <span lang="en">${CLASS[s.cls][1]}</span></span>` : ""}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="5" class="empty">この年は上陸なし<span class="en" lang="en">No landfall this year</span></td></tr>`;
+  highlight(-1, false);
+}
+
+function highlight(i, done) {
+  cur = i; finished = done;
+  YEAR.storms.forEach((s, k) => {
+    const state = done || k < i ? "done" : k === i ? "now" : "up";
+    const row = $("st" + k);
+    if (row) row.className = state;
+    for (const id of ["halo", "tracks"]) {
+      const grp = document.querySelector(`#${id} g[data-i="${k}"]`);
+      grp.setAttribute("class", state);
+      if (state === "now") grp.parentNode.appendChild(grp);  // draw on top
+    }
+  });
+  showFacts();
+  showRegion();
+  showNow(YEAR.storms[i >= 0 && !done ? i : -1]);
+}
+
+function showNow(s) {
+  if (!s) { $("nowcard").innerHTML = `<p class="prompt">次の台風を待っています<span class="en" lang="en">Waiting for the next typhoon</span></p>`; return; }
+  const [d, hm] = s.landfall_jst.split(" "), [, mo, da] = d.split("-");
+  $("nowcard").innerHTML = `<div class="nm"><span class="no">${cur + 1}/${YEAR.storms.length}</span>${s.name}</div>
+    <dl>${YEAR.chapter ? `<dt>年<span class="en" lang="en">Year</span></dt><dd><span class="num">${s.facts.year}</span></dd>` : ""}
+      <dt>上陸<span class="en" lang="en">Landfall</span></dt><dd><span class="num">${+mo}/${+da}</span> ${hm}</dd>
+      <dt>地域<span class="en" lang="en">Region</span></dt><dd>${s.region_ja}<span class="en" lang="en">${EN[s.region]}</span></dd>
+      <dt>風速<span class="en" lang="en">Wind</span></dt><dd>${s.wind_ms ? `<span class="num">${s.wind_ms}</span> m/s` : "–"}${s.cls ? `<span class="en">${CLASS[s.cls][0]} <span lang="en">${CLASS[s.cls][1]}</span></span>` : ""}</dd>
+    </dl>
+    <div class="lf">上陸<span class="en" lang="en">LANDFALL</span></div>`;
+}
+
+// ---- region picker + tips ----
+const TIPS = {
+  high: [["非常用持ち出し袋を、台風シーズン（8〜10月）の前に用意する", "Pack an emergency bag before typhoon season (August to October)"],
+         ["窓を守り、ベランダの飛ばされやすい物を片付ける", "Protect windows and bring in anything the wind can carry off"],
+         ["停電・断水に備えて、水と食料を3日分", "Keep water and food for three days in case power and water fail"]],
+  mid:  [["ハザードマップで、浸水と土砂災害の危険を確かめる", "Check the hazard map for flooding and landslides"],
+         ["避難場所と、そこまでの道を確かめる", "Know your evacuation site and the way there"],
+         ["水と食料を3日分", "Keep water and food for three days"]],
+  low:  [["台風が少ない地域ほど、備えが手薄になりがち", "Where typhoons are rare, people are often less prepared"],
+         ["ハザードマップで、自分の家の危険を確かめる", "Look up the hazard map for your home"],
+         ["台風の多い地域へ行く前に、進路予報を確かめる", "Check the forecast track before travelling to typhoon-prone regions"]],
+};
+const ALWAYS = ["警戒レベル4（避難指示）が出たら、危険な場所から全員避難", "At alert level 4 (evacuation order), everyone leaves dangerous places"];
+
+function buildPicker() {
+  const max = Math.max(...INIT.regions.map(r => r.near_per_year));
+  $("picker").innerHTML = `<div class="hd"><span></span><span>地域<br><span lang="en">Region</span></span>
+      <span>1年あたりの接近<br><span lang="en">Typhoons within 300 km per year</span></span><span>平均<br><span lang="en">avg.</span></span></div>` +
+    INIT.regions.map(r => `<button data-r="${r.region}" aria-pressed="false">
+      <span class="sw" style="background:${lv(r.level)}"></span>
+      <span>${r.ja}</span>
+      <span class="bar" style="width:${(100 * r.near_per_year / max).toFixed(1)}%"></span>
+      <span class="v">${r.near_per_year.toFixed(1)}</span></button>`).join("");
+  document.querySelectorAll("#picker button").forEach(b => b.onclick = () => choose(b.dataset.r));
+  $("lvkey").innerHTML = [1, 2, 3, 4, 5].map(n =>
+    `<i style="background:${lv(n)};color:${n >= 3 ? "#fff" : "var(--ink)"}">${n}</i>`).join("");
+}
+
+function choose(r) {
+  chosen = chosen === r ? null : r;
+  showRegion();
+}
+
+function showRegion() {
+  const storm = YEAR && YEAR.storms[cur];
+  const follow = storm && !finished ? storm.region : null;
+  const key = document.body.classList.contains("expo") ? follow : chosen || follow;
+  document.querySelectorAll("#picker button").forEach(b => {
+    b.classList.toggle("sel", b.dataset.r === key);
+    b.setAttribute("aria-pressed", b.dataset.r === key);
+  });
+  document.querySelectorAll(".reg").forEach(g => g.classList.toggle("sel", g.id === "reg-" + key));
+  const t = key ? TIPS[REG[key].level >= 4 ? "high" : REG[key].level === 3 ? "mid" : "low"] : TIPS.mid;
+  $("tipshead").innerHTML = key ? `${REG[key].ja}ではこう備える<span class="en" lang="en">How to prepare in ${EN[key]}</span>`
+                                : `こう備える<span class="en" lang="en">How to prepare</span>`;
+  $("expotips").innerHTML = [...t, ALWAYS].map(([ja, en]) => `<li><span>${ja}<span class="en" lang="en">${en}</span></span></li>`).join("");
+  if (!key) {
+    $("detail").innerHTML = `<p class="prompt">地域を選ぶと、その地域の備えが出ます。<span class="en" lang="en">Pick a region, on the list or on the map, to see how to prepare there.</span></p>`;
+    return;
+  }
+  const F = facts(), r = REG[key], y = F.regions[key];
+  const tips = TIPS[r.level >= 4 ? "high" : r.level === 3 ? "mid" : "low"];
+  let line;
+  if (y.land) line = `${F.year}年、この地域に<b>${y.land}個上陸</b>、${y.near}個が接近。<span class="en" lang="en">In ${F.year}, ${y.land} made landfall here and ${y.near} came within 300 km.</span>`;
+  else if (y.near) line = `${F.year}年、${y.near}個がこの地域に接近（上陸なし）。<span class="en" lang="en">In ${F.year}, ${y.near} came within 300 km, none made landfall.</span>`;
+  else {
+    const nb = r.neighbours.map(n => [n, F.regions[n]]).filter(([, v]) => v.near).sort((a, b) => b[1].near - a[1].near)[0];
+    line = nb
+      ? `${F.year}年、この地域への接近はなし。でも隣の${REG[nb[0]].ja}には${nb[1].near}個。行く前に台風情報を確かめる。<span class="en" lang="en">In ${F.year}, none came close here, but ${nb[1].near} reached neighbouring ${EN[nb[0]]}. Check the forecast before you travel there.</span>`
+      : `${F.year}年、この地域と隣の地域への接近はなし。<span class="en" lang="en">In ${F.year}, none came close to this region or its neighbours.</span>`;
+  }
+  $("detail").innerHTML = `
+    <h3><span class="sw" style="background:${lv(r.level)}"></span>${r.ja}<small>レベル${r.level}<span class="en" lang="en">${EN[key]}, level ${r.level} of 5</span></small></h3>
+    <div class="facts">
+      <div><span class="num">${r.near_per_year.toFixed(1)}</span><small>1年あたりの接近<br><span lang="en">came within 300 km per year</span></small></div>
+      <div><span class="num">${r.landfalls}</span><small>上陸 ${INIT.since}–${INIT.until}<br><span lang="en">landfalls ${INIT.since} to ${INIT.until}</span></small></div>
+    </div>
+    <p class="now-line">${line}</p>
+    <ul class="check">${[...tips, ALWAYS].map(([ja, en]) => `<li><span>${ja}<span class="en" lang="en">${en}</span></span></li>`).join("")}</ul>`;
+}
+
+async function loadYear(y) {
+  YEAR = await api(`/api/year?y=${y}`);
+  YEAR.key = `year:${YEAR.year}`;
+  $("year").value = YEAR.year;
+  document.querySelectorAll(".years button").forEach(b => b.classList.toggle("on", +b.dataset.y === YEAR.year));
+  drawYear();
+}
+
+async function loadChapter(n) {
+  YEAR = await api(`/api/chapter?n=${n}`);
+  YEAR.key = `set:${n}`;
+  drawYear();
+}
+
+const mins = s => Math.max(1, Math.round(s / 60));
+
+// live G-code console: newest line at the bottom, older lines fade out
+function drawTerm(st) {
+  if (!document.body.classList.contains("code")) return;
+  const g = st.gcode, n = g.length;
+  $("termhd").textContent = `MEGA 2560 · ${INIT.port} · 115200 BAUD${INIT.speed !== 1 ? ` · DEMO ×${INIT.speed}` : ""}\n` +
+    `X ${st.x.toFixed(2).padStart(7)}   Y ${st.y.toFixed(2).padStart(7)}   ${st.running ? "RUN " + (st.job || "").toUpperCase() : "IDLE"}`;
+  $("termlines").innerHTML = g.map(([k, line, ms], i) => {
+    const age = n - 1 - i, op = Math.max(.18, 1 - age * .03).toFixed(2);
+    const tail = ms == null ? `<span class="cur"></span>` : `<span class="ok">  → ok ${String(ms).padStart(4)} ms</span>`;
+    return `<div class="ln${age === 0 ? " new" : ""}" style="opacity:${op}"><span class="n">${String(k).padStart(5, "0")}  </span>${line}${tail}</div>`;
+  }).join("");
+}
+
+async function poll() {
+  const st = await api("/api/status");
+  const expo = st.loop && st.running;
+  if (expo !== document.body.classList.contains("expo")) { document.body.classList.toggle("expo", expo); setView(expo); showRegion(); }
+  document.body.classList.toggle("landfall", !!(st.running && st.landfall));
+  moveBall(st.x, st.y);
+  drawTerm(st);
+  const job = st.job || "";
+  document.body.classList.toggle("waiting", !!(st.running && st.waiting));
+  const key = /^(year|set):/.test(job) ? job : null;
+  if (st.running && key && key !== YEAR.key) await (key.startsWith("set:") ? loadChapter(+key.slice(4)) : loadYear(+key.slice(5)));
+  if (key === YEAR.key) {
+    const done = !st.running ? st.progress === 100 : st.progress === 100 && st.loop;
+    if (st.storm !== cur || done !== finished) highlight(done ? YEAR.storms.length : st.storm, done);
+  }
+  $("bar").style.width = (st.running ? st.progress : 0) + "%";
+  for (const id of ["start", "loop", "wipe", "park", "year"]) $(id).disabled = st.running;
+  document.querySelectorAll(".years button").forEach(b => b.disabled = st.running);
+  $("stop").disabled = !st.running;
+  let msg;
+  if (st.message) msg = st.message;
+  else if (!st.running) msg = INIT.mode === "sim" ? "シミュレーション（機械なし）" : "準備完了";
+  else if (job === "wipe") msg = "砂をならしています";
+  else if (job === "park") msg = "スタート角へ戻っています";
+  else if (st.waiting) msg = `第${YEAR.chapter}章おわり。砂をならして「次へ」`;
+  else if (st.progress === 100) msg = "完成。次の年まで待機中";
+  else msg = `${YEAR.storms[st.storm]?.name ?? ""} を描いています`;
+  $("msg").textContent = msg + (expo ? "（展示モード）" : "");
+  $("eta").textContent = st.running && st.remaining_s ? `残り約${mins(st.remaining_s)}分` : "";
+}
+
+(async () => {
+  INIT = await api("/api/init");
+  INIT.regions.forEach(r => REG[r.region] = r);
+  const recs = INIT.recommended.map(y => `<button data-y="${y}" class="num">${y}</button>`).join("");
+  $("years").innerHTML = recs + `<select id="year" aria-label="年 Year">${INIT.years.map(y => `<option>${y}</option>`).join("")}</select>`;
+  document.querySelectorAll(".years button").forEach(b => b.onclick = () => loadYear(b.dataset.y));
+  $("year").onchange = e => loadYear(e.target.value);
+  $("start").onclick = () => { highlight(-1, false); api(`/api/start?y=${YEAR.year ?? $("year").value}`, "POST"); };  // after a chapter: the year in the list
+  $("loop").onclick = () => api("/api/loop", "POST");
+  const ch = INIT.chapters;
+  $("loopyears").textContent = `Exhibition: ${ch.length} chapters of ${ch[0].length} storms, smooth the sand in between`;
+  $("loop").title = ch.map((c, i) => `第${i + 1}章: ${c.map(([y, n]) => `${n} ${y}`).join(", ")}`).join(" / ");
+  $("next").onclick = () => api("/api/next", "POST");
+  $("wipe").onclick = () => api("/api/wipe", "POST");
+  $("park").onclick = () => api("/api/park", "POST");
+  $("stop").onclick = () => api("/api/stop", "POST");
+  $("code").onclick = () => $("code").setAttribute("aria-pressed", document.body.classList.toggle("code"));
+  $("source").innerHTML = `データ：IBTrACS v04r01（NOAA NCEI）、風速は気象庁（10分平均）、地図は地球地図日本（国土地理院）。上陸・接近は独自集計（${INIT.since}年以降、気象庁が「台風」とした段階のみ。接近＝地域の陸地から300 km以内）。色は警戒レベルの配色を借りた独自の5段階で、現在の警報ではありません。
+    <span class="en" lang="en">Data: IBTrACS v04r01 (NOAA NCEI), JMA 10-minute winds, map: Global Map Japan (GSI). Landfalls and approaches counted by the project team since ${INIT.since}, only while JMA grades the storm a typhoon; approach = within 300 km of the region's land. Colours borrow Japan's 5-level alert scale for our own long-term rating. They are not a live warning.</span>`;
+  buildPicker();
+  drawBase();
+  await loadYear(INIT.recommended[INIT.recommended.length - 2]);
+  setInterval(poll, 250);
+})();
+</script>
+</body>
+</html>

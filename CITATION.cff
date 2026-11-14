@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use this project, please cite it as below."
+title: "Typhoon Sand Table: 75 years of Pacific typhoons drawn into sand"
+type: software
+authors:
+  - family-names: Sharifi Tabar
+    given-names: Amin
+  - family-names: Tomida
+    given-names: Yusuke
+date-released: 2026-11-14
+license: MIT
+repository-code: "https://github.com/sorassword/typhoon-sand-table"
+keywords: [typhoon, data physicalization, sand table, arduino, ibtracs, japan, disaster preparedness]
+references:
+  - type: article
+    title: "The International Best Track Archive for Climate Stewardship (IBTrACS)"
+    authors:
+      - family-names: Knapp
+        given-names: Kenneth R.
+      - family-names: Kruk
+        given-names: Michael C.
+      - family-names: Levinson
+        given-names: David H.
+      - family-names: Diamond
+        given-names: Howard J.
+      - family-names: Neumann
+        given-names: Charles J.
+    journal: "Bulletin of the American Meteorological Society"
+    volume: 91
+    start: 363
+    end: 376
+    year: 2010

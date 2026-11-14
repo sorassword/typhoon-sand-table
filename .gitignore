@@ -1,0 +1,7 @@
+# machine state written by the app at runtime
+app/position.json
+app/run_log.csv
+# not redistributed, see data/README.md
+data/prefectures_japan.geojson
+__pycache__/
+.DS_Store
