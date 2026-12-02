@@ -155,7 +155,7 @@ Everything that depends on the physical world sits at the top of the file it bel
 
 ## Credits
 
-Created by **Amin Sharifi Tabar** and **Yusuke Tomida** during **Muros Week Tokyo 2026**.
+Created by **Arian Sharifi-Tabar** and **Yusuke Tomida** during **Muros Week Tokyo 2026**.
 
 Data: [IBTrACS v04r01](https://www.ncei.noaa.gov/products/international-best-track-archive) (NOAA NCEI; Knapp et al. 2010, BAMS 91, 363–376) · coastline: [Natural Earth](https://www.naturalearthdata.com) (public domain) · prefecture borders: 地球地図日本 (GSI) via [dataofjapan/land](https://github.com/dataofjapan/land). Inspired by karesansui, the Japanese dry garden, where raked sand stands for water.
 

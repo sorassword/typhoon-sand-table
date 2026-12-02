@@ -3,8 +3,8 @@ message: "If you use this project, please cite it as below."
 title: "Typhoon Sand Table: 75 years of Pacific typhoons drawn into sand"
 type: software
 authors:
-  - family-names: Sharifi Tabar
-    given-names: Amin
+  - family-names: Sharifi-Tabar
+    given-names: Arian
   - family-names: Tomida
     given-names: Yusuke
 date-released: 2026-11-14

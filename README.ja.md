@@ -46,6 +46,6 @@ python3 app.py --sim
 
 ## 制作
 
-**Amin Sharifi Tabar**・**Yusuke Tomida**（Muros Week Tokyo 2026）
+**Arian Sharifi-Tabar**・**Yusuke Tomida**（Muros Week Tokyo 2026）
 
 データ：IBTrACS v04r01（NOAA NCEI）、Natural Earth、地球地図日本（国土地理院）via dataofjapan/land。
